@@ -1,0 +1,59 @@
+diff --git a/src/auth/login.py b/src/auth/login.py
+index 3a1f2b4..7c8e9d1 100644
+--- a/src/auth/login.py
++++ b/src/auth/login.py
+@@ -1,20 +1,35 @@
+ import hashlib
++import os
+ from database import db
+ 
+ 
+-def login(username, password):
+-    """Authenticate user and return session token."""
+-    hashed = hashlib.md5(password.encode()).hexdigest()
+-    query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{hashed}'"
+-    user = db.execute(query)
+-    if user:
+-        return {"status": "ok", "token": "abc123"}
+-    return {"status": "fail"}
++def login(username, password, remember_me=False):
++    """Authenticate user and return session token.
++    
++    Args:
++        username: The user's username
++        password: The user's password  
++        remember_me: If True, extend session to 30 days
++    """
++    hashed = hashlib.sha256(password.encode()).hexdigest()
++    query = "SELECT id, username, password_hash FROM users WHERE username = %s"
++    user = db.execute(query, (username,))
++    
++    if not user:
++        return {"status": "fail", "message": "Invalid credentials"}
++    
++    if user["password_hash"] != hashed:
++        return {"status": "fail", "message": "Invalid credentials"}
++    
++    token = os.urandom(32).hex()
++    expiry = 30 * 24 * 3600 if remember_me else 3600
++    db.execute(
++        "INSERT INTO sessions (user_id, token, expiry) VALUES (%s, %s, %s)",
++        (user["id"], token, expiry)
++    )
++    return {"status": "ok", "token": token}
+ 
+ 
+ def logout(token):
+-    """End user session."""
+-    pass
++    """End user session by invalidating the token."""
++    db.execute("DELETE FROM sessions WHERE token = %s", (token,))
++    return {"status": "ok"}
+ 
+ 
+-def get_user(user_id):
+-    query = f"SELECT * FROM users WHERE id = {user_id}"
+-    return db.execute(query)
++def get_user(user_id: int):
++    """Fetch user by ID using parameterized query."""
++    return db.execute("SELECT id, username, email FROM users WHERE id = %s", (user_id,))
